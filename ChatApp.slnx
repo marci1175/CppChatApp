@@ -1,0 +1,7 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="ChatApp/ChatApp.vcxproj" Id="d675d93f-57eb-460f-a085-ebee7b2757e1" />
+</Solution>
