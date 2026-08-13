@@ -15,6 +15,8 @@ static bool                     g_SwapChainOccluded = false;
 static UINT                     g_ResizeWidth = 0, g_ResizeHeight = 0;
 static ID3D11RenderTargetView* g_mainRenderTargetView = nullptr;
 
+const float SIDEBAR_WIDTH = 250.f;
+
 // Forward declarations of helper functions
 bool CreateDeviceD3D(HWND hWnd);
 void CleanupDeviceD3D();
@@ -26,6 +28,13 @@ LRESULT WINAPI WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 // Main code
 int main(int, char**)
 {
+    WSADATA wsaData;
+    int wsaResult = WSAStartup(MAKEWORD(2, 2), &wsaData);
+    if (wsaResult != 0) {
+        std::cerr << "WSAStartup failed: " << wsaResult << "\n";
+        return 1;
+    }
+
     // Make process DPI aware and obtain main monitor scale
     ImGui_ImplWin32_EnableDpiAwareness();
     float main_scale = ImGui_ImplWin32_GetDpiScaleForMonitor(::MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY));
@@ -66,8 +75,12 @@ int main(int, char**)
     // Setup Platform/Renderer backends
     ImGui_ImplWin32_Init(hwnd);
     ImGui_ImplDX11_Init(g_pd3dDevice, g_pd3dDeviceContext);
-
+        
+    // The application's actual state, this is everything non-related to Ui.
     Application application;
+
+    // Struct for the Ui elements or anything that is related to the Ui in the application
+    Ui ui;
 
     // Main loop
     bool bShouldQuit = false;
@@ -108,18 +121,48 @@ int main(int, char**)
         ImGui_ImplDX11_NewFrame();
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
-        ImGui::SetNextWindowPos(ImVec2(0, 0));
-        ImGui::SetNextWindowSize(io.DisplaySize);
-
+        
+        // Create top bar
         {
+            ImGui::BeginMainMenuBar();
+
+            // Save this "window"'s height because it is needed for calculation
+            ui.flTopBarHeight = ImGui::GetWindowHeight();
+
+            // Draw settings window
+            DrawSettingsUi(application);
+
+            ImGui::EndMainMenuBar();
+        }
+
+        // Create sidebar on the right side
+        {
+            ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - SIDEBAR_WIDTH, ui.flTopBarHeight));
+            ImGui::SetNextWindowSize(ImVec2(SIDEBAR_WIDTH, io.DisplaySize.y - ui.flTopBarHeight));
+            ImGui::SetNextWindowSizeConstraints(ImVec2(100, io.DisplaySize.y - ui.flTopBarHeight), ImVec2(600, io.DisplaySize.y - ui.flTopBarHeight));
+
+            ImGui::Begin("Sidebar", nullptr,
+                ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
+                ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar);
+
+            DrawUserListUi(application);
+
+            ImGui::End();
+        }
+
+        // Create Main ui
+        {
+            ImGui::SetNextWindowPos(ImVec2(0, ui.flTopBarHeight));
+            ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x - SIDEBAR_WIDTH, io.DisplaySize.y - ui.flTopBarHeight));
+
             ImGui::Begin("Chat", nullptr,
-                ImGuiWindowFlags_NoDecoration |      
+                ImGuiWindowFlags_NoDecoration |
                 ImGuiWindowFlags_NoMove |
                 ImGuiWindowFlags_NoResize |
                 ImGuiWindowFlags_NoSavedSettings |
                 ImGuiWindowFlags_NoBringToFrontOnFocus);
-            
-            DrawChatUi(application);
+
+            DrawChatUi(application, ui);
 
             ImGui::End();
         }
@@ -133,6 +176,7 @@ int main(int, char**)
     }
 
     // Cleanup
+    WSACleanup();
     ImGui_ImplDX11_Shutdown();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
