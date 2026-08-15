@@ -7,12 +7,18 @@
 #include <thread>
 #include <chrono>
 #include <memory>
+#include <deque>
 #include "Dependencies/msd/channel.hpp"
+#include <msgpack.hpp>
+
+const uint8_t APPLICATION_VERSION = 1;
 
 struct ChatMessage {
     std::string text;
     std::string author;
     std::time_t date;
+
+    MSGPACK_DEFINE(text, author, date);
 };
 
 template <typename T>
@@ -21,8 +27,8 @@ public:
     ChatClient() = default;
     ~ChatClient() {
         if (handler.joinable()) {
-            if (_handler_channel) {
-                _handler_channel->close();   // wake up the blocked read() so the thread can exit — check msd::channel's actual API for the close method name
+            if (handler_channel) {
+                handler_channel->close();   // wake up the blocked read() so the thread can exit — check msd::channel's actual API for the close method name
             }
             handler.join();
         }
@@ -36,17 +42,12 @@ public:
     ChatClient(ChatClient&&) = default;
     ChatClient& operator=(ChatClient&&) = default;
 
-
     struct SendData {
         T message;
     };
 
-    struct ProvideReceiveBuffer {
-        std::shared_ptr<msd::channel<T>> buffer;
-    };
-
     // Message variants that the handler thread can receive
-    using HandlerMessage = std::variant<int, SendData, ProvideReceiveBuffer>;
+    using HandlerMessage = std::variant<SendData>;
 
     static std::expected<ChatClient, std::string> create_client(sockaddr_storage addrRemoteAddress) {
         SOCKET socketClientSocket = socket(AF_INET6, SOCK_STREAM, 0);
@@ -66,15 +67,19 @@ public:
         // Create instance and initalize it
         ChatClient client;
 
-        // Create a channel pair which will be used to communicate with this thread.
-        std::shared_ptr<msd::channel<HandlerMessage>> channel = std::make_shared<msd::channel<HandlerMessage>>(256);
+        // Create a channel pair which will be used to send information to the thread.
+        std::shared_ptr<msd::channel<HandlerMessage>> channel_in = std::make_shared<msd::channel<HandlerMessage>>(256);
+        
+        // Create a channel pair which will be used to receive information from the thread.
+        std::shared_ptr<msd::channel<T>> channel_out = std::make_shared<msd::channel<T>>(256);
 
         // Save shared ptr in the ChatClient instance
-        client._handler_channel = channel;
+        client.handler_channel = channel_in;
+        client.receive_channel = channel_out;
 
         // Create a thread so that the blocking communication is ran on a different thread.
         // We should provide ways to communicate with this thread.
-        std::thread handler(communication_handler, socketClientSocket, addrRemoteAddress, channel);
+        std::thread handler(communication_handler, socketClientSocket, addrRemoteAddress, channel_in);
            
         client.handler = std::move(handler);
         
@@ -82,11 +87,12 @@ public:
     }
 
     bool send_msg_to_handler(HandlerMessage msg) {
-        return _handler_channel.get()->write(msg);
+        return handler_channel.get()->write(msg);
     }
 private:
-    std::shared_ptr<msd::channel<HandlerMessage>> _handler_channel;
+    std::shared_ptr<msd::channel<HandlerMessage>> handler_channel;
     std::thread handler;
+    std::shared_ptr<msd::channel<T>> receive_channel;
 
     static void communication_handler(SOCKET socketClientSocket, sockaddr_storage addrRemoteAddress, std::shared_ptr<msd::channel<HandlerMessage>> handler) {
         // Message buffer
@@ -100,12 +106,30 @@ private:
                 break;
             }
 
-            
-            if (auto* m = std::get_if<SendData>(&msg)) {
-                std::cout << "Move to " << m->x << "," << m->y << "\n";
-            }
-            else if (auto* w = std::get_if<ProvideReceiveBuffer>(&msg)) {
-                std::cout << "Write: " << w->text << "\n";
+            // If we receive a SendData message handle it appropriately.
+            if (auto* data = std::get_if<SendData>(&msg)) {
+                // Create a buffer we will put or serialized info into
+                msgpack::sbuffer packed;
+
+                // Serialize the message we are sending
+                msgpack::pack(packed, data->message);
+
+                // Create a deque from the sbuffer so that we can easily append data to the front
+                std::deque<uint8_t> buffer(packed.data(), packed.data() + packed.size());
+                /*
+                    Append additional information to the front of the buffer, such as total message length
+
+                    The actual message's structure looks like this:
+                    [len uint16_t][version_number uint16_t][serialized_data N]
+                */
+                buffer.push_front(APPLICATION_VERSION);
+                buffer.push_front(buffer.size());
+
+                // Create buffer that we can send
+                std::vector<uint8_t> owned_buffer(buffer.begin(), buffer.end());
+
+                // Send to remote
+                send(socketClientSocket, reinterpret_cast<const char*>(owned_buffer.data()), owned_buffer.size(), 0);
             }
         }
     }

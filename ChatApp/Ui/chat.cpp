@@ -60,7 +60,7 @@ void DrawChatUi(Application& app, Ui& ui) {
 		ChatClient<ChatMessage>& client = *app.ChatClient;
 
 		if (ImGui::Button("Test")) {
-			client.send_msg_to_handler(67);
+			//client.send_msg_to_handler(67);
 		}
 
 		ImGui::Text(std::format("Connected to: {}", ui.szRemoteAddr).c_str());
