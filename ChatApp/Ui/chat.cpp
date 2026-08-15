@@ -34,10 +34,10 @@ void DrawChatUi(Application& app, Ui& ui) {
 					sockaddr_storage addrStorage{};
 					std::memcpy(&addrStorage, &addr6, sizeof(addr6));
 
-					auto result = ChatClient::create_client(addrStorage);
+					auto result = ChatClient<ChatMessage>::create_client(addrStorage);
 
 					if (result.has_value()) {
-						app.ChatClient = *result;
+						app.ChatClient = std::move(*result);
 					}
 					else {
 						ui.szLastError = result.error();
@@ -57,7 +57,11 @@ void DrawChatUi(Application& app, Ui& ui) {
 	else
 	{
 		// Safe to dereference here since there is a check whether this has a value
-		ChatClient client = *app.ChatClient;
+		ChatClient<ChatMessage>& client = *app.ChatClient;
+
+		if (ImGui::Button("Test")) {
+			client.send_msg_to_handler(67);
+		}
 
 		ImGui::Text(std::format("Connected to: {}", ui.szRemoteAddr).c_str());
 	}

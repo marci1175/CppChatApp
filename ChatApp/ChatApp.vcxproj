@@ -160,6 +160,11 @@
     <ClInclude Include="Dependencies\ImGui\imstb_textedit.h" />
     <ClInclude Include="Dependencies\ImGui\imstb_truetype.h" />
     <ClInclude Include="application.h" />
+    <ClInclude Include="Dependencies\msd\blocking_iterator.hpp" />
+    <ClInclude Include="Dependencies\msd\channel.hpp" />
+    <ClInclude Include="Dependencies\msd\nodiscard.hpp" />
+    <ClInclude Include="Dependencies\msd\static_channel.hpp" />
+    <ClInclude Include="Dependencies\msd\storage.hpp" />
     <ClInclude Include="Ui\ui.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
